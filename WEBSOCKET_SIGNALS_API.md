@@ -201,12 +201,9 @@ asyncio.run(consume_signals())
 
 Dùng để **test client** mà không phụ thuộc LLM/Mongo có ra signal hay không.
 
-1. Trên **server staging**, set trong `.env`:
-   - `ENABLE_STAGING_SIGNAL_TEST=true`
-   - (tùy chọn) `STAGING_SIGNAL_TEST_INTERVAL_SECONDS=300` — mặc định 5 phút một lần.
-2. **URL** (cùng quy tắc `api_key` như `/ws/signals`):
+1. **URL** (cùng quy tắc `api_key` như `/ws/signals`):
 
    `wss://<staging-host>/ws/signals/staging?api_key=<your-api-key>`
 
-3. Payload LONG/CLOSE **giống production**, thêm field **`"staging_test": true`** để app có thể bỏ qua hoặc hiển thị badge test.
+2. Payload LONG/CLOSE **giống production**, thêm field **`"staging_test": true`** để app có thể bỏ qua hoặc hiển thị badge test.
 
