@@ -102,6 +102,21 @@ Gửi khi LLM quyết định đóng lệnh.
 | `pnl_percent`| number | Lợi nhuận/thua lỗ (%)      |
 | `time`        | string | Thời điểm đóng (đã format)|
 
+**Live signal:** có thể có thêm `decision_id` (string ObjectId MongoDB) để client lưu và truyền `after_id` khi kết nối lại.
+
+---
+
+### 2.4 Replay hiện tại (seek thủ công)
+
+Server không còn auto catch-up lúc vừa connect.  
+Muốn replay dữ liệu lịch sử, client gửi message:
+
+```json
+{"type":"seek","count":20}
+```
+
+Chi tiết response sequence xem mục **Message từ client → server (seek / seed replay)** bên dưới.
+
 ---
 
 ## 3. Đóng kết nối (Close codes)
@@ -115,7 +130,48 @@ Gửi khi LLM quyết định đóng lệnh.
 
 ---
 
-## 4. Ví dụ
+## 4. Message từ client → server (seek / seed replay)
+
+Ngoài mode chỉ nhận signal live, client có thể gửi lệnh **seek** để server replay lại N tín hiệu gần nhất theo yêu cầu.
+
+> Nhiều team gọi nhầm là “seed”; trong protocol hiện tại field đúng là **`type: "seek"`**.
+
+### 4.1 Request
+
+```json
+{
+  "type": "seek",
+  "count": 20
+}
+```
+
+| Field | Kiểu | Bắt buộc | Mô tả |
+|------|------|----------|------|
+| `type` | string | Có | Luôn là `"seek"` |
+| `count` | number | Không | Số lượng signal muốn replay; server tự clamp theo `SIGNALWS_SEEK_MAX` |
+
+Nếu `count` thiếu/không hợp lệ/<=0, server sẽ fallback về giá trị mặc định hợp lệ.
+
+### 4.2 Response sequence
+
+Sau khi nhận request seek, server gửi theo thứ tự:
+
+1. `{"type":"signal_seek_start","request_count":N,"replay_count":M}`
+2. M message `{"type":"signal",...,"replay":true,"seek":true,"decision_id":"..."}`
+3. `{"type":"signal_seek_end","request_count":N,"replay_count":M}`
+
+Nếu lỗi DB/parse có thể nhận:
+
+```json
+{
+  "type": "signal_seek_error",
+  "message": "..."
+}
+```
+
+---
+
+## 5. Ví dụ
 
 ### JavaScript (browser / Node với `ws`)
 
@@ -129,6 +185,8 @@ const ws = new WebSocket(url);
 
 ws.onopen = () => {
   console.log('Connected to signals');
+  // Optional: replay 20 signals gần nhất ngay sau khi connect
+  ws.send(JSON.stringify({ type: 'seek', count: 20 }));
 };
 
 ws.onmessage = (event) => {
@@ -173,6 +231,8 @@ async def consume_signals():
     uri = f"{host}{path}"
 
     async with websockets.connect(uri) as ws:
+        # Optional: request replay thủ công
+        await ws.send(json.dumps({"type": "seek", "count": 20}))
         async for raw in ws:
             msg = json.loads(raw)
             if msg.get("type") == "ping":
@@ -189,21 +249,25 @@ asyncio.run(consume_signals())
 
 ---
 
-## 5. Reconnect và best practices
+## 6. Reconnect và best practices
 
 - **Reconnect:** Khi `onclose` (trừ khi đóng chủ động), client nên reconnect với backoff (ví dụ 1s, 2s, 5s, max 30s).
 - **API key:** Không hardcode trong source; dùng biến môi trường hoặc config bảo mật.
-- **Chỉ nhận:** Endpoint này chỉ gửi message từ server; client không cần gửi gì (có thể bỏ qua mọi frame gửi đi ngoài ping/pong nếu thư viện tự xử lý).
+- **Seek thủ công:** Có thể gửi `{"type":"seek","count":N}` sau khi connect hoặc khi user bấm “load recent signals”.
+- **Idempotent UI:** Khi vừa có catch-up lúc connect và vừa seek thủ công, nên dedupe theo `decision_id`.
 
 ---
 
-## 6. Staging – test WebSocket (tùy chọn)
+## 7. Staging – test WebSocket (tùy chọn)
 
 Dùng để **test client** mà không phụ thuộc LLM/Mongo có ra signal hay không.
 
-1. **URL** (cùng quy tắc `api_key` như `/ws/signals`):
+1. Trên **server staging**, set trong `.env`:
+   - `ENABLE_STAGING_SIGNAL_TEST=true`
+   - (tùy chọn) `STAGING_SIGNAL_TEST_INTERVAL_SECONDS=300` — mặc định 5 phút một lần.
+2. **URL** (cùng quy tắc `api_key` như `/ws/signals`):
 
    `wss://<staging-host>/ws/signals/staging?api_key=<your-api-key>`
 
-2. Payload LONG/CLOSE **giống production**, thêm field **`"staging_test": true`** để app có thể bỏ qua hoặc hiển thị badge test.
+3. Payload LONG/CLOSE **giống production**, thêm field **`"staging_test": true`** để app có thể bỏ qua hoặc hiển thị badge test.
 
