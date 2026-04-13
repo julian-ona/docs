@@ -58,7 +58,7 @@ Gửi khi LLM quyết định vào lệnh LONG.
   "price": 97250.5,
   "stop_loss": 96100.0,
   "take_profit": 98400.0,
-  "time": "16/03/2025 17:45"
+  "time": "2025-03-21 17:45"
 }
 ```
 
